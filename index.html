@@ -49,6 +49,7 @@ nav button[aria-selected=true]{background:var(--ink);color:var(--bg)}
     <div id="status" class="mute">Not connected. Plug the ELM327 in, switch ignition on, then connect.</div>
     <nav id="tabs">
       <button data-t="live" aria-selected="true">Live</button>
+      <button data-t="health">Health</button>
       <button data-t="veh">Vehicle</button>
       <button data-t="codes">Codes</button>
       <button data-t="mon">Monitors</button>
@@ -136,6 +137,25 @@ td.r{text-align:right;white-space:nowrap}
 .code{font-size:22px;font-weight:700}
 @media(max-width:600px){table{font-size:14px}}
 </style>
+<style>
+.hsum{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.hsum div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.hsum b{font-size:30px;display:block;line-height:1.1}.hsum span{font-size:13px;color:var(--mute)}
+.hsum .f{background:var(--ink);color:var(--bg)}.hsum .f span{color:var(--bg)}
+.hc{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.hc.fix{border:2px solid var(--ink)}.hc.watch{border:1px dashed var(--ink)}.hc.na{color:var(--mute)}
+.hh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.hh b{font-size:17px}
+.hv{font-size:15px;font-weight:600;margin-top:4px}.hc p{margin:6px 0 0;font-size:15px}.todo{border-top:1px solid var(--line);padding-top:6px}
+.dm{font-size:14px;color:var(--mute);margin:2px 0 10px}
+</style>
+<section class="wrap" id="health" hidden>
+  <h2>Car health check</h2>
+  <p class="mute" style="margin:0;font-size:15px">For an accurate result: drive about 15 minutes, include a steady 50–60 km/h stretch, then let it idle 30 seconds with A/C off. Checks update live as data comes in.</p>
+  <div class="hsum" id="hSum"><div class="f"><b>–</b><span>Fix</span></div><div><b>–</b><span>Watch</span></div><div><b>–</b><span>Good</span></div></div>
+  <div id="hList" class="empty">Connect to run the health check.</div>
+  <p class="mute" style="font-size:13px">These are general rules of thumb for petrol and diesel cars, not a replacement for a mechanic's inspection.</p>
+</section>
+
 <section class="wrap" id="veh" hidden>
   <h2>Vehicle and ECU information</h2>
   <div id="vehInfo" class="empty">Connect to read VIN, calibration IDs, ECU name and adapter details.</div>
@@ -212,8 +232,8 @@ class SimT{constructor(){this.name='Demo simulator';this.t0=Date.now();
  async open(){} async close(){}
  write(s){const c=s.trim().toUpperCase().replace(/\s/g,'');setTimeout(()=>this.onData(this.reply(c)+'\r\r>'),25+Math.random()*30);}
  isotp(b){const tot=b.length,out=[hx(tot,3)];out.push('0:'+b.slice(0,6).map(x=>hx(x)).join(''));let i=6,n=1;while(i<tot){out.push(hx(n%16,1)+':'+b.slice(i,i+7).map(x=>hx(x)).join('').padEnd(14,'0'));i+=7;n++;}return out.join('\r');}
- data(p){const t=Date.now()-this.t0,s=Math.sin(t/3000),c=Math.cos(t/1700),R=Math.round,w=v=>[(v>>8)&255,v&255];const rpm=R((1800+1200*s)*4);
-  const m={1:[0x81,7,0x65,4],2:[1,0x33],3:[2,0],4:[R(90+60*s)],5:[128],6:[128+R(6*c)],7:[131],0xb:[R(60+40*s)],0xc:w(rpm),0xd:[R(55+40*s)],0xe:[R(140+20*c)],0xf:[72],
+ data(p){const t=Date.now()-this.t0,s=Math.sin(t/3000),c=Math.cos(t/1700),R=Math.round,w=v=>[(v>>8)&255,v&255];const rpm=R((s<0?800+15*c:1800+1200*s)*4);
+  const m={1:[0x81,7,0x65,4],2:[1,0x33],3:[2,0],4:[s<0?70:R(90+60*s)],5:[128],6:[128+R(6*c)],7:[131],0xb:[R(60+40*s)],0xc:w(rpm),0xd:[s<0?0:R(80*s)],0xe:[R(140+20*c)],0xf:[72],
    0x10:w(R((12+8*s)*100)),0x11:[R(50+35*s)],0x13:[3],0x15:[R(90+80*c),128],0x1c:[31],0x1f:w(R(t/1000)),0x21:[0,42],0x2e:[40],0x2f:[150],0x30:[12],0x31:[1,200],0x33:[100],
    0x34:[128,0,128,0],0x3c:w(5900+R(200*s)),0x41:[0,7,0x65,0],0x42:w(13900+R(200*c)),0x43:[0,R(80+40*s)],0x44:[128,0],0x45:[R(30+20*s)],0x46:[70],0x47:[R(40+30*s)],
    0x49:[R(40+40*s)],0x4a:[R(20+20*s)],0x4c:[R(30+25*s)],0x51:[1],0x5c:[130],0x65:[3,1],0xa6:[0,0x12,0xd6,0x87]};return m[p];}
@@ -308,8 +328,8 @@ for(let i=0;i<8;i++){const bk=(i>>2)+1,sn=(i&3)+1;
  P[hx(0x34+i)]=[`O2 sensor ${i+1} λ (current)`,'λ',b=>({v:w(b[0],b[1])*2/65536,x:(w(b[2],b[3])/256-128).toFixed(2)+' mA'}),3];}
 [['55','Short secondary O2 trim B1/B3'],['56','Long secondary O2 trim B1/B3'],['57','Short secondary O2 trim B2/B4'],['58','Long secondary O2 trim B2/B4']]
  .forEach(([k,n])=>P[k]=[n,'%',b=>({v:trim(b[0]),x:b.length>1?`bank 3/4 ${trim(b[1]).toFixed(1)} %`:''}),1]);
-const STATIC=new Set(['01','02','03','12','13','1C','1D','1E','21','30','31','4D','4E','4F','50','51','5F','63','64','A6']);
-const CORE=['0C','0D','04','05','11','0B','10','0F','0E','06','07','08','09','42','5C','5E','2F','49','45','44','46'];
+const STATIC=new Set(['01','02','12','13','1C','1D','1E','21','30','31','4D','4E','4F','50','51','5F','63','64','A6']);
+const CORE=['0C','0D','04','05','03','14','15','24','34','1F','11','0B','10','0F','0E','06','07','08','09','42','5C','5E','2F','49','45','44','46'];
 
 function decode(pid,b){const d=P[pid];if(!d)return{name:'PID '+pid+' (raw)',unit:'',t:b.map(x=>hx(x)).join(' '),raw:true};
   let r;try{r=d[2](b);}catch(e){r=null;}let v=null,x='';if(r&&typeof r==='object'){v=r.v;x=r.x;}else if(typeof r==='number')v=r;
@@ -317,6 +337,7 @@ function decode(pid,b){const d=P[pid];if(!d)return{name:'PID '+pid+' (raw)',unit
 
 /* ---------- state ---------- */
 let T=null,elm=null,running=false,mode='core',rec=false,recRows=[],sup1=[],isCAN=false,suffix='',wake=null;
+const samples=[];let tConn=0;
 const S={adapter:{},vehicle:{},pids:{},dtc:{},freeze:{},readiness:{},mode06:[]};const hist={};
 const status=t=>$('#status').textContent=t;
 
@@ -326,7 +347,7 @@ async function connect(kind){try{
   status('Opening '+kind+'…');await T.open();elm=new ELM(T);
   ['#bSerial','#bBle','#bDemo'].forEach(s=>$(s).hidden=true);$('#bStop').hidden=false;
   try{wake=await navigator.wakeLock?.request('screen');}catch(e){}
-  await init();await fullScan();running=true;loop();
+  tConn=Date.now();samples.length=0;await init();await fullScan();running=true;loop();
  }catch(e){status('Connection failed: '+(e.message||e));console.error(e);await disconnect(true);}}
 async function disconnect(keepMsg){running=false;try{await T?.close();}catch(e){}T=null;elm=null;try{wake?.release();}catch(e){}
   ['#bSerial','#bBle','#bDemo'].forEach(s=>$(s).hidden=false);$('#bStop').hidden=true;if(!keepMsg)status('Disconnected.');}
@@ -357,7 +378,7 @@ async function fullScan(){status('Reading supported PIDs…');
   readiness();
   if(isCAN){status('Reading on-board test results (Mode 06)…');await readMode06();}
   status('Reading freeze frame…');await readFreeze();
-  status(`Connected via ${T.name}. ${sup1.length} PIDs supported. Polling live.`);}
+  renderHealth();status(`Connected via ${T.name}. ${sup1.length} PIDs supported. Polling live.`);}
 
 async function readDTCs(){for(const[c,k,el]of[['03','stored','#dtcStored'],['07','pending','#dtcPending'],['0A','permanent','#dtcPerm']]){
   const r=await elm.cmd(c,6000),svc=hx(parseInt(c,16)+0x40),list=[];
@@ -365,7 +386,7 @@ async function readDTCs(){for(const[c,k,el]of[['03','stored','#dtcStored'],['07'
     for(let j=0;j+1<b.length;j+=2)if(b[j]||b[j+1])list.push(dtc(b[j],b[j+1]));}
   S.dtc[k]=bad(r)&&!/NODATA/.test(r.replace(/\s/g,''))?null:[...new Set(list)];
   $(el).className=S.dtc[k]?.length?'':'empty';
-  $(el).innerHTML=S.dtc[k]===null?'Not supported by this vehicle.':S.dtc[k].length?S.dtc[k].map(d=>`<span class="tag on code mono">${d}</span>`).join(' ')+`<p class="mute" style="font-size:14px">Search a code with your car's make for its exact meaning. P0xxx codes are generic across brands.</p>`:'None.';}
+  $(el).innerHTML=S.dtc[k]===null?'Not supported by this vehicle.':S.dtc[k].length?S.dtc[k].map(d=>`<div><span class="tag on code mono">${d}</span><div class="dm">${esc(dtcText(d))}</div></div>`).join(''):'None.';}
   const st=S.pids['01'];const mil=st?st.t.includes('ON'):false;$('#sMil').textContent=st?(mil?'ON':'Off')+' · '+(S.dtc.stored?.length||0)+' stored':'–';$('#milBox').classList.toggle('mil',mil);}
 
 async function m09(pid){const r=await elm.cmd('09'+pid,6000);if(bad(r))return null;const ms=msgs(r).filter(m=>m.startsWith('49'+pid));if(!ms.length)return null;
@@ -402,12 +423,101 @@ async function readFreeze(){const ff=S.pids['02'];const el=$('#ff');if(!ff||ff.t
   el.className='';el.innerHTML=`<p style="margin:0 0 8px">Captured when <b class="mono">${esc(ff.t)}</b> was set.</p><table class="stack"><thead><tr><th>Parameter</th><th>Value</th></tr></thead><tbody>`+
    rows.map(d=>`<tr><td>${esc(d.name)}</td><td class="r">${esc(d.t)} ${esc(d.unit)}</td></tr>`).join('')+'</tbody></table>';}
 
+/* ---------- plain-English trouble codes (generic SAE codes) ---------- */
+const DTC={P0100:'Mass air flow (MAF) sensor circuit fault',P0101:'MAF sensor reading out of range, often dirty or an intake leak',P0102:'MAF sensor signal low',P0103:'MAF sensor signal high',
+P0105:'Manifold pressure (MAP) sensor circuit fault',P0106:'MAP sensor reading out of range',P0107:'MAP sensor signal low',P0108:'MAP sensor signal high',
+P0110:'Intake air temperature sensor circuit fault',P0112:'Intake air temperature sensor reads too hot',P0113:'Intake air temperature sensor reads too cold or unplugged',
+P0115:'Coolant temperature sensor circuit fault',P0116:'Coolant temperature sensor reading implausible',P0117:'Coolant temperature sensor signal low',P0118:'Coolant temperature sensor signal high',
+P0120:'Throttle position sensor circuit fault',P0121:'Throttle position sensor reading out of range',P0122:'Throttle position sensor signal low',P0123:'Throttle position sensor signal high',
+P0125:'Engine takes too long to warm up for fuel control',P0128:'Engine runs too cold, thermostat likely stuck open',
+P0130:'Front O2 sensor (bank 1) circuit fault',P0131:'Front O2 sensor (bank 1) voltage low',P0132:'Front O2 sensor (bank 1) voltage high',P0133:'Front O2 sensor (bank 1) responding slowly, usually an aging sensor',P0134:'Front O2 sensor (bank 1) not responding',P0135:'Front O2 sensor (bank 1) heater fault',
+P0136:'Rear O2 sensor (bank 1) circuit fault',P0137:'Rear O2 sensor (bank 1) voltage low',P0138:'Rear O2 sensor (bank 1) voltage high',P0140:'Rear O2 sensor (bank 1) not responding',P0141:'Rear O2 sensor (bank 1) heater fault',
+P0150:'Front O2 sensor (bank 2) circuit fault',P0153:'Front O2 sensor (bank 2) responding slowly',P0155:'Front O2 sensor (bank 2) heater fault',P0161:'Rear O2 sensor (bank 2) heater fault',
+P0171:'Engine running lean (bank 1): air leak, dirty MAF or weak fuel supply',P0172:'Engine running rich (bank 1): leaking injector, bad O2 sensor or dirty air filter',P0174:'Engine running lean (bank 2)',P0175:'Engine running rich (bank 2)',
+P0190:'Fuel rail pressure sensor circuit fault',P0191:'Fuel rail pressure out of range',P0201:'Injector 1 circuit fault',P0202:'Injector 2 circuit fault',P0203:'Injector 3 circuit fault',P0204:'Injector 4 circuit fault',
+P0217:'Engine overheating',P0234:'Turbo overboost',P0299:'Turbo underboost: boost leak or turbo problem',
+P0300:'Random misfires: spark plugs, coils, fuel or vacuum leak',P0301:'Cylinder 1 misfire',P0302:'Cylinder 2 misfire',P0303:'Cylinder 3 misfire',P0304:'Cylinder 4 misfire',P0305:'Cylinder 5 misfire',P0306:'Cylinder 6 misfire',
+P0325:'Knock sensor circuit fault',P0335:'Crankshaft position sensor fault',P0340:'Camshaft position sensor fault',P0341:'Camshaft position sensor reading out of range',
+P0380:'Diesel glow plug circuit fault',P0400:'EGR flow fault',P0401:'EGR flow too low, often carbon build-up',P0402:'EGR flow too high',
+P0420:'Catalytic converter efficiency low (bank 1)',P0430:'Catalytic converter efficiency low (bank 2)',
+P0440:'Evap (fuel vapour) system fault',P0441:'Evap purge flow incorrect',P0442:'Small evap leak, often a loose fuel cap',P0443:'Evap purge valve circuit fault',P0446:'Evap vent control fault',P0455:'Large evap leak, check the fuel cap',P0456:'Very small evap leak, check the fuel cap',
+P0480:'Cooling fan relay circuit fault',P0500:'Vehicle speed sensor fault',P0505:'Idle control system fault',P0506:'Idle speed lower than expected',P0507:'Idle speed higher than expected, often an air leak or dirty throttle body',
+P0560:'System voltage fault',P0562:'System voltage low: battery or alternator',P0563:'System voltage high: alternator overcharging',
+P0600:'Engine computer communication fault',P0606:'Engine computer internal fault',P0700:'Transmission computer has stored a fault',P0715:'Transmission input speed sensor fault',P0740:'Torque converter clutch fault',
+P2096:'Post-catalyst fuel trim too lean',P2097:'Post-catalyst fuel trim too rich',P2135:'Throttle position sensors disagree',P2187:'Running lean at idle (bank 1)',P2188:'Running rich at idle (bank 1)',P2002:'Diesel particulate filter efficiency low',P2463:'Diesel particulate filter soot build-up'};
+function dtcText(c){if(DTC[c])return DTC[c];const gen=c[1]==='0'||c[1]==='2';const sys={P:'engine or transmission',C:'chassis (ABS, steering, suspension)',B:'body (airbags, lights, A/C)',U:'module communication'}[c[0]]||'';
+  return`${gen?'Generic':'Manufacturer-specific'} ${sys} code. Search "${c}" with your car's make and model for the exact meaning.`;}
+
+/* ---------- health engine ---------- */
+const LV={fix:'Fix',watch:'Watch',good:'Good',na:'Waiting'},ORD={fix:0,watch:1,good:2,na:3};
+function health(){const H=[],add=(lv,area,val,why='',todo='')=>H.push({lv,area,val,why,todo});
+ const last=k=>typeof S.pids[k]?.v==='number'?S.pids[k].v:null;
+ const avg=a=>a.reduce((x,y)=>x+y,0)/a.length,sd=a=>{const m=avg(a);return Math.sqrt(avg(a.map(x=>(x-m)**2)));};
+ const warmS=x=>x['05']==null||x['05']>=75;
+ const cool=last('05'),warm=cool==null||cool>=75;
+ /* codes */
+ const st=S.dtc.stored||[],pd=S.dtc.pending||[],pm=S.dtc.permanent||[],mil=/ON/.test(S.pids['01']?.t||'');
+ if(st.length||mil)add('fix','Check engine light',st.join(', ')||'Light on',st.length?st.map(c=>`${c}: ${dtcText(c)}`).join('. ')+'.':'The light is on but no code came back.',`Fix these first. They are the car's own diagnosis, and the cause often also costs you mileage. Show the code to your mechanic.`);
+ else if(S.dtc.stored)add('good','Check engine light','Off, no stored codes','The engine computer has not flagged any fault.');
+ if(pd.length)add('watch','Pending codes',pd.join(', '),pd.map(c=>`${c}: ${dtcText(c)}`).join('. ')+'. A pending code means the fault was seen once. If it repeats, the check engine light comes on.','Mention it at your next service.');
+ if(pm.length&&!st.length)add('watch','Permanent codes',pm.join(', '),'These clear by themselves once the car confirms the fix over a few drives.','Just drive normally.');
+ const dMil=last('21');if(dMil>0)add('watch','Driven with the light on',`${dMil} km`,'The car has been driven with the check engine light on.','Get the codes above looked at soon.');
+ /* temperature */
+ if(cool!=null){const runMin=(last('1F')??(Date.now()-tConn)/1000)/60;
+  if(cool>108)add('fix','Engine temperature',`${cool} °C`,'Too hot. Normal is 85–105 °C.','Stop and let it cool. When cold, check the coolant level, radiator fan and for leaks before driving further.');
+  else if(cool>=80)add('good','Engine temperature',`${cool} °C`,'In the normal range.');
+  else if(runMin>15)add('fix','Engine temperature',`${cool} °C after ${runMin.toFixed(0)} min`,'The engine should be above 80 °C by now. A thermostat stuck open keeps it cold, which wastes fuel and wears the engine.','Have the thermostat checked. It is a cheap part.');
+  else add('na','Engine temperature',`${cool} °C, warming up`,'Most checks need a warm engine (80 °C or more). Keep driving.');}
+ /* fuel mixture */
+ for(const[b,sp,lp]of[['1','06','07'],['2','08','09']]){if(last(sp)==null&&last(lp)==null)continue;const area=`Fuel mixture${S.pids['08']?' bank '+b:''}`;
+  if(!warm){add('na',area,'Waiting for a warm engine');continue;}
+  const ss=samples.filter(x=>x[sp]!=null&&warmS(x)&&x.cl!==false).map(x=>x[sp]).slice(-60),stv=ss.length?avg(ss):(last(sp)||0),lt=last(lp)||0,tot=stv+lt,a=Math.abs(tot),lean=tot>0;
+  const val=`${tot>=0?'+':''}${tot.toFixed(1)} % (short ${stv.toFixed(1)}, long ${lt.toFixed(1)})`;
+  if(a<=10)add('good',area,val,'The computer is barely correcting the fuel, so air and fuel are well balanced.');
+  else add(a>20?'fix':'watch',area,val,lean?`The engine is getting too much air or too little fuel, so the computer is adding about ${a.toFixed(0)} % extra fuel. Common causes: an intake or vacuum leak, a dirty MAF sensor, or a weak fuel pump or clogged fuel filter.`:`The engine is getting too much fuel, so the computer is cutting about ${a.toFixed(0)} %. Common causes: a leaking injector, a faulty O2 sensor or a dirty air filter.`,
+   lean?'Start cheap: clean the MAF sensor with MAF cleaner spray and check the intake hoses for cracks. If it stays high, have the fuel pressure tested.':'Replace the air filter if it is old, then have the injectors and O2 sensor checked.');}
+ /* battery and charging */
+ const rpm=last('0C'),mv=last('42')??parseFloat(S.adapter.voltage);
+ if(isFinite(mv)&&mv>0){const v=mv.toFixed(2)+' V';
+  if(rpm>400){if(mv>15)add('fix','Charging system',v+' running','Too high. The alternator is overcharging, which can damage the battery.','Have the alternator voltage regulator checked.');
+   else if(mv>=13.3)add('good','Charging system',v+' running','The alternator is charging normally (13.3–14.8 V).');
+   else add(mv<12.8?'fix':'watch','Charging system',v+' running','Too low for a running engine. The alternator is not keeping up, or the belt is slipping.','Have the alternator and drive belt tested. Most battery shops do this free.');}
+  else{if(mv>=12.4)add('good','Battery',v+' engine off','Battery charge is healthy.');
+   else add(mv<12.2?'fix':'watch','Battery',v+' engine off','A rested, healthy battery sits at 12.4–12.7 V. Yours is low: it is weak or not being charged enough.','Get a free battery load test. If it is over 3 years old, plan a replacement.');}}
+ /* O2 sensor */
+ if(last('14')!=null){const o=samples.filter(x=>x['14']!=null&&warmS(x)&&x.cl!==false).map(x=>x['14']).slice(-120);
+  if(!warm||o.length<30)add('na','Front oxygen sensor',`Collecting (${o.length} of 30 readings)`,'Needs a warm engine, ideally at a steady cruise.');
+  else{let x=0;for(let i=1;i<o.length;i++)if((o[i-1]-.45)*(o[i]-.45)<0)x++;const mn=Math.min(...o),mx=Math.max(...o),ok=mn<.25&&mx>.65&&x>=6;
+   add(ok?'good':'watch','Front oxygen sensor',`${mn.toFixed(2)}–${mx.toFixed(2)} V, ${x} switches`,ok?'It swings between rich and lean readily, as a healthy sensor should.':'A healthy sensor flips between about 0.1 and 0.9 V again and again. Yours is slow or stuck, which usually means it is aging, and that costs mileage.',ok?'':'Recheck on a steady 50–60 km/h cruise. If still slow, replace the front O2 sensor.');}}
+ for(const k of['24','34'])if(last(k)!=null&&warm){const l=samples.filter(x=>x[k]!=null&&warmS(x)).map(x=>x[k]).slice(-60);if(l.length>=20){const m=avg(l),ok=m>.97&&m<1.03;
+  add(ok?'good':'watch','Air-fuel ratio (wideband sensor)',`λ ${m.toFixed(3)}`,ok?'Holding the ideal ratio (λ near 1.00).':`Average is ${m>1?'lean':'rich'} of ideal.`,ok?'':'Look at the fuel mixture card for the likely cause.');break;}}
+ /* idle */
+ const idle=samples.filter(x=>x['0D']===0&&x['0C']>400&&warmS(x)).slice(-40);
+ if(last('0D')!=null&&last('0C')!=null){if(idle.length<10)add('na','Idle smoothness',`Collecting (${idle.length} of 10 idle readings)`,'Let the warm engine idle in neutral for about 30 seconds with A/C off.');
+  else{const r=idle.map(x=>x['0C']),m=avg(r),d=sd(r),lv=d<40?'good':d<90?'watch':'fix';
+   add(lv,'Idle smoothness',`${m.toFixed(0)} rpm ± ${d.toFixed(0)}`,lv==='good'?'Idle is steady.':'Idle speed keeps wandering. Usual causes: a dirty throttle body, a vacuum leak, or a weak spark plug or coil.',lv==='good'?'':'Clean the throttle body first (cheap). If it is still rough, check spark plugs and look for misfire codes.');
+   if(m<550||m>1100)add('watch','Idle speed',`${m.toFixed(0)} rpm`,m>1100?'Higher than the usual 650–950 rpm for a warm engine. Often an air leak or a dirty throttle body.':'Lower than usual, so the engine may stall.','Have the idle control and throttle body checked.');
+   const ld=idle.map(x=>x['04']).filter(v=>v!=null);if(ld.length){const L=avg(ld);add(L<=40?'good':'watch','Engine load at idle',`${L.toFixed(0)} %`,L<=40?'Normal for idle.':'The engine is working harder than normal at idle. Was the A/C or blower on? If not, something is dragging it.',L<=40?'':'Recheck with A/C off. If still high, have it inspected for misfires.');}}}
+ /* readiness */
+ const rd=S.readiness.sinceClear;if(rd){const nr=rd.monitors.filter(m=>!m.ready).map(m=>m.name),km=last('31'),fresh=km!=null&&km<150;
+  add(nr.length?'watch':'good','Emission self-tests',nr.length?`${nr.length} not ready: ${nr.join(', ')}`:'All complete',
+   nr.length?(fresh?`Codes were cleared or the battery was disconnected recently (${km} km ago), so some self-tests haven't finished. That is normal.`:'These self-tests have not completed even after a lot of driving. That can hide a fault, and the car may fail a PUC emissions test.'):'The car has finished all its emission self-tests.',
+   nr.length?(fresh?'Drive normally for a week, including some steady highway runs, then check again.':'Ask a mechanic to find out why these tests will not complete.'):'');}
+ /* catalyst temp, Mode 06 */
+ const cat=samples.map(x=>x['3C']).filter(v=>v!=null);if(cat.length&&Math.max(...cat)>900)add('fix','Catalytic converter temperature',`${Math.max(...cat).toFixed(0)} °C`,'Dangerously hot. Usually caused by misfires dumping unburnt fuel into it.','Stop hard driving and get misfires checked right away.');
+ const f6=S.mode06.filter(o=>!o.pass);if(S.mode06.length)add(f6.length?'watch':'good','On-board component tests',f6.length?`${f6.length} of ${S.mode06.length} failed`:`All ${S.mode06.length} passed`,f6.length?'Failed: '+[...new Set(f6.map(o=>o.name))].join(', ')+'. A failed test often comes before a check engine light.':'Every component test the computer ran is within limits.',f6.length?'Mention these to your mechanic.':'');
+ return H.sort((a,b)=>ORD[a.lv]-ORD[b.lv]);}
+function renderHealth(){const H=health();S.health=H;if(!H.length)return;const c={fix:0,watch:0,good:0};H.forEach(h=>{if(h.lv in c)c[h.lv]++;});
+ $('#hSum').innerHTML=`<div class="f"><b>${c.fix}</b><span>Fix</span></div><div><b>${c.watch}</b><span>Watch</span></div><div><b>${c.good}</b><span>Good</span></div>`;
+ const el=$('#hList');el.className='';el.innerHTML=H.map(h=>`<article class="hc ${h.lv}"><div class="hh"><span class="tag${h.lv==='fix'?' on':''}">${LV[h.lv]}</span><b>${esc(h.area)}</b></div><div class="hv">${esc(h.val)}</div>${h.why?`<p>${esc(h.why)}</p>`:''}${h.todo?`<p class="todo"><b>What to do:</b> ${esc(h.todo)}</p>`:''}</article>`).join('');}
+
 /* ---------- live loop ---------- */
 async function loop(){let n=0;while(running&&elm){const t0=performance.now();
   const list=(mode==='core'?CORE.filter(p=>sup1.includes(p)):sup1.filter(p=>!STATIC.has(p)));
   const row={time:new Date().toISOString()};
   for(const p of list){if(!running)break;const d=await readPid(p,true);if(d){upd(p,d);row[d.name+(d.unit?' ('+d.unit+')':'')]=d.v??d.t;}}
-  if(++n%5===0&&running){const v=await elm.cmd('ATRV');$('#sVolt').textContent=v;row['Adapter voltage']=v;}
+  if(++n%5===0&&running){const v=await elm.cmd('ATRV');$('#sVolt').textContent=v;S.adapter.voltage=v;row['Adapter voltage']=v;}
+  const smp={t:Date.now()};for(const p of list)if(typeof S.pids[p]?.v==='number')smp[p]=S.pids[p].v;if(S.pids['03'])smp.cl=/Closed/.test(S.pids['03'].t);samples.push(smp);if(samples.length>900)samples.shift();renderHealth();
   if(rec){recRows.push(row);$('#bRec').textContent=`Stop (${recRows.length})`;}
   const dt=(performance.now()-t0)/1000;$('#rate').textContent=`${list.length} PIDs per sweep · ${dt.toFixed(1)} s · ${(list.length/Math.max(dt,.01)).toFixed(1)} reads/s`;
   if(!list.length)await new Promise(r=>setTimeout(r,1000));}}
